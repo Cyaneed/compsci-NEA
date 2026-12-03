@@ -1,17 +1,19 @@
 import pygame
 import math
 
-SURFACE_COLOUR = (0, 0, 0)          # background + sprite base fill
-WIDTH = 1000
-HEIGHT = 600
+SURFACE_COLOUR = (0, 0, 0)          # colours
+MENU_COLOUR = (25, 25, 30)                 
+ACCENT = (235, 80, 80)
+TEXT_COLOUR = (240, 240, 240)
+OUTLINE = (170, 170, 170)
 RED = (255, 0, 0)
 GREEN = (0, 255, 0)
-BLUE = (0, 0, 255)                  # constants
+BLUE = (0, 0, 255)
+WIDTH = 1000                        # constants
+HEIGHT = 600                  
 GRAVITY = 900                      
-FRICTION = 0.05                     
-
-x_vel = 0                   #starting velocities
-y_vel = 0                           
+FRICTION = 0.05    
+                        
 
 
 class GameSprite(pygame.sprite.Sprite):
@@ -57,83 +59,251 @@ def generate_wave_terrain(width, step, baseline, amp, wavelength, drift):
         points.append((x, y))
     return points                                  
 
+class Button:
+    
+    def __init__(self, text, centre_y, width=240, height=46):
+        self.text = text
+        self.rect = pygame.Rect(0, 0, width, height)
+        self.rect.center = (WIDTH // 2, centre_y)  #so buttons are centred horizontally
 
-pygame.init()
-font = pygame.font.Font(None, 24)                   # sets up font
-size = (WIDTH, HEIGHT)
-screen = pygame.display.set_mode(size)
-pygame.display.set_caption("NEA")
-spriteList = pygame.sprite.Group()
-player = GameSprite(BLUE, 20, 20)                  
-player.rect.x = 0
-x_pos = 0                                           # actual x position
-x_vel = 250                                         # starting vel (so player doesnt get stuck immediately)
-player.rect.y = 0
-y_pos = 0
-spriteList.add(player)
+    def draw(self, surface, font, selected):
+        if selected:
+            pygame.draw.rect(surface, ACCENT, self.rect, border_radius=6)  # highlight if selected
+        else:
+            pygame.draw.rect(surface, OUTLINE, self.rect, width=2, border_radius=6)  # outline if not selected
+        label = font.render(self.text, True, TEXT_COLOUR)
+        surface.blit(label, label.get_rect(center=self.rect.center))  # draw text centered in button
 
-slopeSurface = generate_wave_terrain(5000, 5, 100, 90, 875, 0.15)   # waveform parameters
-terrain_bottom = max(y for _, y in slopeSurface) + HEIGHT           # finds lowest point plus a screen
-slope1Points = slopeSurface + [(slopeSurface[-1][0], terrain_bottom), (0, terrain_bottom)]                
+class Screen:
+    name = "SCREEN"
 
-on_ground = False
-running = True
-clock = pygame.time.Clock()
+    def __init__(self, game):
+        self.game = game
 
-while running:
-    for event in pygame.event.get():                # clear queue every frame
+    def handle_event(self, event):
+        pass
+    
+    def update(self, dt):
+        pass
+    
+    def render(self, surface):
+        pass
+
+class MenuScreen(Screen):
+    def __init__(self, game, title, labels, first_y=260, gap=64):
+        super().__init__(game)
+        self.title = title
+        self.buttons = [Button(label, first_y + i * gap) for i, label in enumerate(labels)]
+        self.selected = 0                     # first button is main action
+
+    def on_button(self, text):
+        pass                                        # to be overridden in subclasses
+
+    def handle_event(self, event):
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
-                running = False
-        if event.type == pygame.QUIT:               # window close button
-            running = False
+            if event.key in (pygame.K_UP, pygame.K_w):
+                self.selected = (self.selected - 1) % len(self.buttons)
+            elif event.key in (pygame.K_DOWN, pygame.K_s):
+                self.selected = (self.selected + 1) % len(self.buttons)
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.on_button(self.buttons[self.selected].text)
+        elif event.type == pygame.MOUSEMOTION:
+            for i, button in enumerate(self.buttons):
+                if button.rect.collidepoint(event.pos):
+                    self.selected = i
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for button in self.buttons:
+                if button.rect.collidepoint(event.pos):
+                    self.on_button(button.text)
 
-    keys = pygame.key.get_pressed()                 
-    holding = keys[pygame.K_SPACE]
-    g = GRAVITY * (3 if holding else 1)             # dive mult if space is held (NEEDS TUNING)
+    def render(self, surface):
+        surface.fill(MENU_COLOUR)
+        heading = self.game.title_font.render(self.title, True, TEXT_COLOUR)
+        surface.blit(heading, heading.get_rect(center=(WIDTH // 2, 140)))
+        for i, button in enumerate(self.buttons):
+            button.draw(surface, self.game.button_font, i == self.selected) 
 
-    spriteList.update()                            
-    dt = min(clock.tick(60) / 1000, 0.05)           # seconds since last frame, capped
+class MainMenuScreen(MenuScreen):
+    name = "MENU"
 
-    y_vel += g * dt                                 
-    y_pos += y_vel * dt                            
-    x_pos += x_vel * dt                             # basic physics --> position calcs
+    def __init__(self, game):
+        super().__init__(game, "Resultant", ["Play", "Leaderboard", "Settings", "Quit"])
 
-    feet_x = x_pos + player.rect.width / 2          # centre, for the tangent
-    terrain_y = min(get_terrain_y(x_pos, slopeSurface),
-                    get_terrain_y(x_pos + player.rect.width, slopeSurface))  # higher of both corners
-    feet_y = y_pos + player.rect.height             # bottom edge
-    if feet_y >= terrain_y or (on_ground and holding):
-        y_pos = terrain_y - player.rect.height      # snap onto surface
-        tangent, normal = get_slope_vectors(feet_x, slopeSurface)
-        v_dot_t = x_vel * tangent[0] + y_vel * tangent[1]   # speed along the slope
-        v_dot_t = v_dot_t * max(0, 1 - FRICTION * dt)       # shave friction off
-        x_vel, y_vel = v_dot_t * tangent[0], v_dot_t * tangent[1]  # redirect along slope
-        on_ground = True
-    else:
-        on_ground = False
+    def on_button(self, text):
+        if text == "Play":
+            self.game.set_screen(PlayingScreen(self.game))
+        elif text == "Leaderboard":
+            self.game.set_screen(LeaderboardScreen(self.game))
+        elif text == "Settings":
+            self.game.set_screen(SettingsScreen(self.game))
+        elif text == "Quit":
+            self.game.running = False
 
-    camera_x = x_pos - 300                          # offset, world -> screen
-    camera_y = y_pos - 300                          # after collision so it doesn't lag
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.game.running = False                   # esc on the main menu quits game
+        else:
+            super().handle_event(event)                 
 
-    player.rect.x = x_pos                           # float -> int, for drawing
-    player.rect.y = y_pos
+class PlayingScreen(Screen):
+    name = "PLAYING"
 
-    res_speed = math.sqrt(x_vel**2 + y_vel**2)      # total speed
-    direction = math.degrees(math.atan2(-y_vel, x_vel))  # minus flips pygame's y
+    def __init__(self, game):
+        super().__init__(game)
+        self.slopeSurface = generate_wave_terrain(5000, 5, 100, 90, 875, 0.15)   # waveform parameters
+        terrain_bottom = max(y for _, y in self.slopeSurface) + HEIGHT           # finds lowest point plus a screen
+        self.slope1Points = self.slopeSurface + [(self.slopeSurface[-1][0], terrain_bottom), (0, terrain_bottom)]                
+        self.on_ground = False
+        self.spriteList = pygame.sprite.Group()
+        self.player = GameSprite(BLUE, 20, 20)                  
+        self.player.rect.x = 0
+        self.x_pos = 0                                           # actual x position
+        self.x_vel = 250                                         # starting vel (so player doesnt get stuck immediately)
+        self.player.rect.y = 0
+        self.y_pos = 0
+        self.spriteList.add(self.player)
+        self.y_vel = 0                                           # old global from top of file
+        self.terrain_end = self.slopeSurface[-1][0]              # reaching this x finishes run
+        self.run_time = 0
+        self.camera_x = 0                                       
+        self.camera_y = 0
+        self.res_speed = 0
+        self.direction = 0
+        
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.game.set_screen(PauseScreen(self.game, self))  # allows run to be paused and resumed
 
-    screen.fill(SURFACE_COLOUR)                     # clear last frame
-    drawn_points = [(px - camera_x, py - camera_y) for px, py in slope1Points]  # rebuilt each frame
-    pygame.draw.polygon(screen, RED, drawn_points)
-    x_speed_info = font.render(f"X Speed: {x_vel:.1f}", True, BLUE)
-    y_speed_info = font.render(f"Y Speed: {y_vel:.1f}", True, BLUE)
-    res_speed_info = font.render(f"Res Speed: {res_speed:.1f}", True, BLUE)
-    direction_info = font.render(f"Angle: {direction:.1f}", True, BLUE)
-    screen.blit(x_speed_info, (880, 32))
-    screen.blit(y_speed_info, (880, 54))
-    screen.blit(res_speed_info, (861, 10))
-    screen.blit(direction_info, (897, 76))          # HUD not camera-adjusted, stays put
-    screen.blit(player.image, (player.rect.x - camera_x, player.rect.y - camera_y))   
-    # player is
-    pygame.display.flip()                           # render finished frame
-pygame.quit()
+    def update(self, dt):
+        keys = pygame.key.get_pressed()                 
+        holding = keys[pygame.K_SPACE]
+        g = GRAVITY * (3 if holding else 1)             # dive mult if space is held (NEEDS TUNING)
+        self.spriteList.update()
+        self.run_time += dt
+        self.y_vel += g * dt                                 
+        self.y_pos += self.y_vel * dt                            
+        self.x_pos += self.x_vel * dt                             # basic physics --> position calcs
+        feet_x = self.x_pos + self.player.rect.width / 2          # centre, for the tangent
+        terrain_y = min(get_terrain_y(self.x_pos, self.slopeSurface),
+                        get_terrain_y(self.x_pos + self.player.rect.width, self.slopeSurface))  # higher of both corners
+        feet_y = self.y_pos + self.player.rect.height             # bottom edge
+        if feet_y >= terrain_y or (self.on_ground and holding):
+            self.y_pos = terrain_y - self.player.rect.height      # snap onto surface
+            tangent, normal = get_slope_vectors(feet_x, self.slopeSurface)
+            v_dot_t = self.x_vel * tangent[0] + self.y_vel * tangent[1]   # speed along the slope
+            v_dot_t = v_dot_t * max(0, 1 - FRICTION * dt)       # shave friction off
+            self.x_vel, self.y_vel = v_dot_t * tangent[0], v_dot_t * tangent[1]  # redirect along slope
+            self.on_ground = True
+        else:
+            self.on_ground = False
+
+        self.camera_x = self.x_pos - 300                          # offset, world -> screen
+        self.camera_y = self.y_pos - 300                          # after collision so it doesn't lag
+
+        self.player.rect.x = self.x_pos                           # float -> int, for drawing
+        self.player.rect.y = self.y_pos
+
+        self.res_speed = math.sqrt(self.x_vel**2 + self.y_vel**2)      # total speed
+        self.direction = math.degrees(math.atan2(-self.y_vel, self.x_vel))  # minus flips pygame's y
+        if self.x_pos >= self.terrain_end:
+            self.game.set_screen(GameOverScreen(self.game, self.run_time))  # end game if player reaches the end
+
+    def render(self, surface):
+        font = self.game.font
+        surface.fill(SURFACE_COLOUR)                     # clear last frame
+        drawn_points = [(px - self.camera_x, py - self.camera_y) for px, py in self.slope1Points]  # rebuilt each frame
+        pygame.draw.polygon(surface, RED, drawn_points)
+        x_speed_info = font.render(f"X Speed: {self.x_vel:.1f}", True, BLUE)
+        y_speed_info = font.render(f"Y Speed: {self.y_vel:.1f}", True, BLUE)
+        res_speed_info = font.render(f"Res Speed: {self.res_speed:.1f}", True, BLUE)
+        direction_info = font.render(f"Angle: {self.direction:.1f}", True, BLUE)
+        surface.blit(x_speed_info, (880, 32))
+        surface.blit(y_speed_info, (880, 54))
+        surface.blit(res_speed_info, (861, 10))
+        surface.blit(direction_info, (897, 76))          # HUD not camera-adjusted, stays put
+        surface.blit(self.player.image, (self.player.rect.x - self.camera_x, self.player.rect.y - self.camera_y))   
+
+class PauseScreen(Screen):
+    name = "PAUSED"
+
+    def __init__(self, game, playing_screen):
+        super().__init__(game)
+        self.playing_screen = playing_screen
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.game.set_screen(self.playing_screen)  # resume 
+
+    def render(self, surface):
+        surface.fill(MENU_COLOUR)
+
+class SettingsScreen(Screen):
+    name = "SETTINGS"
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.game.set_screen(MainMenuScreen(self.game)) 
+
+    def render(self, surface):
+        surface.fill(MENU_COLOUR)
+
+class GameOverScreen(Screen):
+    name = "GAME_OVER"
+
+    def __init__(self, game, run_time):
+        super().__init__(game)
+        self.run_time = run_time
+    
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.game.set_screen(MainMenuScreen(self.game))  # return to main menu
+    
+    def render(self, surface):
+        surface.fill(MENU_COLOUR)
+        
+class LeaderboardScreen(Screen):
+    name = "LEADERBOARD"
+
+    def handle_event(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self.game.set_screen(MainMenuScreen(self.game))  # return to main menu
+
+    def render(self, surface):
+        surface.fill(MENU_COLOUR)
+
+class Game:
+    
+    def __init__(self):
+        pygame.init()
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        pygame.display.set_caption("Resultant")
+        self.clock = pygame.time.Clock()
+        self.font = pygame.font.Font(None, 24)
+        self.button_font = pygame.font.Font(None, 32)
+        self.title_font = pygame.font.Font(None, 72)
+        self.difficulty = "Medium"
+        self.running = True
+        self.current_screen = MainMenuScreen(self)
+
+    @property
+    def state(self):
+        return self.current_screen.name
+
+    def set_screen(self, new_screen):
+        self.current_screen = new_screen
+
+    def run(self):
+        while self.running:
+            dt = min(self.clock.tick(60) / 1000, 0.05)
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.running = False
+                else:
+                    self.current_screen.handle_event(event)
+            self.current_screen.update(dt)
+            self.current_screen.render(self.screen)
+            pygame.display.flip()
+
+if __name__ == "__main__":
+    Game().run()
+    pygame.quit()
