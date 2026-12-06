@@ -14,7 +14,11 @@ HEIGHT = 600
 GRAVITY = 900                      
 FRICTION = 0.05    
                         
-
+TERRAIN_SETTINGS = {
+    "Easy": (40, 1000, 0.3),
+    "Medium": (60, 875, 0.45),
+    "Hard": (90, 700, 0.85)
+}
 
 class GameSprite(pygame.sprite.Sprite):
     def __init__(self, colour, height, width):
@@ -150,12 +154,13 @@ class PlayingScreen(Screen):
 
     def __init__(self, game):
         super().__init__(game)
-        self.slopeSurface = generate_wave_terrain(5000, 5, 100, 90, 875, 0.15)   # waveform parameters
+        amp, wavelength, drift = TERRAIN_SETTINGS[self.game.difficulty]  
+        self.slopeSurface = generate_wave_terrain(5000, 5, 100, amp, wavelength, drift)   # waveform parameters
         terrain_bottom = max(y for _, y in self.slopeSurface) + HEIGHT           # finds lowest point plus a screen
         self.slope1Points = self.slopeSurface + [(self.slopeSurface[-1][0], terrain_bottom), (0, terrain_bottom)]                
         self.on_ground = False
         self.spriteList = pygame.sprite.Group()
-        self.player = GameSprite(BLUE, 20, 20)                  
+        self.player = GameSprite(TEXT_COLOUR, 20, 20)                  
         self.player.rect.x = 0
         self.x_pos = 0                                           # actual x position
         self.x_vel = 250                                         # starting vel (so player doesnt get stuck immediately)
@@ -210,42 +215,71 @@ class PlayingScreen(Screen):
 
     def render(self, surface):
         font = self.game.font
-        surface.fill(SURFACE_COLOUR)                     # clear last frame
+        surface.fill(MENU_COLOUR)                     # clear last frame
         drawn_points = [(px - self.camera_x, py - self.camera_y) for px, py in self.slope1Points]  # rebuilt each frame
-        pygame.draw.polygon(surface, RED, drawn_points)
-        x_speed_info = font.render(f"X Speed: {self.x_vel:.1f}", True, BLUE)
-        y_speed_info = font.render(f"Y Speed: {self.y_vel:.1f}", True, BLUE)
-        res_speed_info = font.render(f"Res Speed: {self.res_speed:.1f}", True, BLUE)
-        direction_info = font.render(f"Angle: {self.direction:.1f}", True, BLUE)
+        pygame.draw.polygon(surface, ACCENT, drawn_points)
+        x_speed_info = font.render(f"X Speed: {self.x_vel:.1f}", True, ACCENT)
+        y_speed_info = font.render(f"Y Speed: {self.y_vel:.1f}", True, ACCENT)
+        res_speed_info = font.render(f"Res Speed: {self.res_speed:.1f}", True, ACCENT)
+        direction_info = font.render(f"Angle: {self.direction:.1f}", True, ACCENT)
         surface.blit(x_speed_info, (880, 32))
         surface.blit(y_speed_info, (880, 54))
         surface.blit(res_speed_info, (861, 10))
-        surface.blit(direction_info, (897, 76))          # HUD not camera-adjusted, stays put
+        surface.blit(direction_info, (897, 76))                                     # HUD not camera-adjusted, stays put
         surface.blit(self.player.image, (self.player.rect.x - self.camera_x, self.player.rect.y - self.camera_y))   
 
-class PauseScreen(Screen):
+class PauseScreen(MenuScreen):
     name = "PAUSED"
 
     def __init__(self, game, playing_screen):
-        super().__init__(game)
+        super().__init__(game, "PAUSED", ["Resume", "Quit"])
         self.playing_screen = playing_screen
 
+    def on_button(self, text):
+        if text == "Resume":
+            self.game.set_screen(self.playing_screen)                                    # return to the playing screen
+        elif text == "Quit":
+            self.game.set_screen(MainMenuScreen(self.game))                              # return to main menu
+
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.game.set_screen(self.playing_screen)  # resume 
+            self.game.set_screen(self.playing_screen)                               # resume game on esc
+        else:
+            super().handle_event(event)
 
     def render(self, surface):
-        surface.fill(MENU_COLOUR)
+        self.playing_screen.render(surface)                                                  # render playing screen in background
+        dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)                              # create a transparent surface
+        dim.fill((0, 0, 0, 100))
+        surface.blit(dim, (0, 0))  
+        heading = self.game.title_font.render(self.title, True, TEXT_COLOUR)
+        surface.blit(heading, heading.get_rect(center=(WIDTH // 2, 140)))
+        for i, button in enumerate(self.buttons):
+            button.draw(surface, self.game.button_font, i == self.selected)                # draw buttons on top 
 
-class SettingsScreen(Screen):
+class SettingsScreen(MenuScreen):
     name = "SETTINGS"
 
+    def __init__(self, game):
+        super().__init__(game, "SETTINGS", ["Easy", "Medium", "Hard", "Back"])
+        self.selected = ["Easy", "Medium", "Hard"].index(game.difficulty) 
+
+    def on_button(self, text):
+        if text in ["Easy", "Medium", "Hard"]:
+            self.game.difficulty = text                 # update selected index
+        elif text == "Back":
+            self.game.set_screen(MainMenuScreen(self.game))                         # return to main menu
+
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.game.set_screen(MainMenuScreen(self.game)) 
+            self.game.set_screen(MainMenuScreen(self.game))
+        else:
+            super().handle_event(event) 
 
     def render(self, surface):
-        surface.fill(MENU_COLOUR)
+        super().render(surface)
+        current = self.game.font.render(f"Current Difficulty: {self.game.difficulty}", True, OUTLINE)
+        surface.blit(current, current.get_rect(center=(WIDTH // 2, 205)))   
 
 class GameOverScreen(Screen):
     name = "GAME_OVER"
