@@ -12,7 +12,10 @@ BLUE = (0, 0, 255)
 WIDTH = 1000                        # constants
 HEIGHT = 600                  
 GRAVITY = 900                      
-FRICTION = 0.05    
+FRICTION = 0.05
+ARROW_SCALE = 0.3
+X_COLOUR = (90, 210, 120)
+Y_COLOUR = (90, 160, 120)    
                         
 TERRAIN_SETTINGS = {
     "Easy": (40, 1000, 0.3),
@@ -61,7 +64,47 @@ def generate_wave_terrain(width, step, baseline, amp, wavelength, drift):
     for x in range(0, width + step, step):          
         y = baseline + drift * x + amp * math.sin(2 * math.pi * x / wavelength)  # tilt + hills
         points.append((x, y))
-    return points                                  
+    return points
+
+def draw_arrow(surface, colour, start, end, width=3, head_size=12):
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = math.hypot(dx, dy)
+    if length < 1:
+        return
+    pygame.draw.line(surface, colour, start, end, width)
+    ux, uy = dx / length, dy / length
+    px, py = -uy, ux
+    back_x, back_y = end[0] - ux * head_size, end[1] - uy * head_size
+    left = (back_x + px * head_size / 2, back_y + py * head_size / 2)
+    right = (back_x - px * head_size / 2, back_y - py * head_size / 2)
+    pygame.draw.polygon(surface, colour, [end, left, right])
+
+class PhysicsOverlay:
+    def __init__(self):
+        self.visible = True
+
+    def toggle(self):
+        self.visible = not self.visible
+
+    def draw(self, surface, font, centre, x_vel, y_vel, res_speed, direction):
+        if not self.visible:
+            return
+        cx, cy = centre
+        x_arrow_end = (cx + x_vel * ARROW_SCALE, cy)
+        y_arrow_end = (cx + x_vel * ARROW_SCALE, cy + y_vel * ARROW_SCALE)
+        draw_arrow(surface, X_COLOUR, centre, x_arrow_end)
+        draw_arrow(surface, Y_COLOUR, x_arrow_end, y_arrow_end)
+        draw_arrow(surface, TEXT_COLOUR, centre, y_arrow_end)
+
+        lines = [
+            (f"Res Speed: {res_speed:.1f}", TEXT_COLOUR),
+            (f"X Speed: {x_vel:.1f}", X_COLOUR),
+            (f"Y Speed: {y_vel:.1f}", Y_COLOUR),
+            (f"Angle: {direction:.1f}", TEXT_COLOUR)
+        ]
+        for i, (text, colour) in enumerate(lines):
+            label = font.render(text, True, colour)
+            surface.blit(label, (label.get_rect(topright=(WIDTH - 10, 10 + i * 22)))) 
 
 class Button:
     
@@ -177,7 +220,9 @@ class PlayingScreen(Screen):
         
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            self.game.set_screen(PauseScreen(self.game, self))  # allows run to be paused and resumed
+            self.game.set_screen(PauseScreen(self.game, self))              # allows run to be paused and resumed
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_h:
+            self.game.overlay.toggle()                                          # toggle physics overlay on/off
 
     def update(self, dt):
         keys = pygame.key.get_pressed()                 
@@ -217,16 +262,10 @@ class PlayingScreen(Screen):
         font = self.game.font
         surface.fill(MENU_COLOUR)                     # clear last frame
         drawn_points = [(px - self.camera_x, py - self.camera_y) for px, py in self.slope1Points]  # rebuilt each frame
-        pygame.draw.polygon(surface, ACCENT, drawn_points)
-        x_speed_info = font.render(f"X Speed: {self.x_vel:.1f}", True, ACCENT)
-        y_speed_info = font.render(f"Y Speed: {self.y_vel:.1f}", True, ACCENT)
-        res_speed_info = font.render(f"Res Speed: {self.res_speed:.1f}", True, ACCENT)
-        direction_info = font.render(f"Angle: {self.direction:.1f}", True, ACCENT)
-        surface.blit(x_speed_info, (880, 32))
-        surface.blit(y_speed_info, (880, 54))
-        surface.blit(res_speed_info, (861, 10))
-        surface.blit(direction_info, (897, 76))                                     # HUD not camera-adjusted, stays put
+        pygame.draw.polygon(surface, ACCENT, drawn_points) 
         surface.blit(self.player.image, (self.player.rect.x - self.camera_x, self.player.rect.y - self.camera_y))   
+        centre = (self.player.rect.centerx - self.camera_x, self.player.rect.centery - self.camera_y)
+        self.game.overlay.draw(surface, font, centre, self.x_vel, self.y_vel, self.res_speed, self.direction)  
 
 class PauseScreen(MenuScreen):
     name = "PAUSED"
@@ -316,6 +355,7 @@ class Game:
         self.button_font = pygame.font.Font(None, 32)
         self.title_font = pygame.font.Font(None, 72)
         self.difficulty = "Medium"
+        self.overlay = PhysicsOverlay()
         self.running = True
         self.current_screen = MainMenuScreen(self)
 
