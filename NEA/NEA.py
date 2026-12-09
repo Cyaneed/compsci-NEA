@@ -202,6 +202,7 @@ class PlayingScreen(Screen):
         self.on_ground = False
         self.spriteList = pygame.sprite.Group()
         self.player = GameSprite(TEXT_COLOUR, 20, 20)                  
+        self.player = GameSprite(TEXT_COLOUR, 20, 20)                  
         self.player.rect.x = 0
         self.x_pos = 0                                                           # actual x pos
         self.x_vel = 250                                                         # starting vel (so player doesnt get stuck immediately)
@@ -263,7 +264,9 @@ class PlayingScreen(Screen):
     def render(self, surface):
         font = self.game.font
         surface.fill(MENU_COLOUR)                     # clear last frame
+        surface.fill(MENU_COLOUR)                     # clear last frame
         drawn_points = [(px - self.camera_x, py - self.camera_y) for px, py in self.slope1Points]  # rebuilt each frame
+        pygame.draw.polygon(surface, ACCENT, drawn_points) 
         pygame.draw.polygon(surface, ACCENT, drawn_points) 
         surface.blit(self.player.image, (self.player.rect.x - self.camera_x, self.player.rect.y - self.camera_y))   
         centre = (self.player.rect.centerx - self.camera_x, self.player.rect.centery - self.camera_y)                   # sprite centre on screen
